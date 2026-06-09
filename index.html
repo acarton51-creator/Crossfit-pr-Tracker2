@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>CrossFit PR Tracker</title>
+  <!-- PWA configuration -->
+  <meta name="theme-color" content="#0d0b17">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="PR Tracker">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <!-- Chart.js for the radar chart -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg-color: #0d0b17;
+      --card-bg: #1a132e;
+      --primary: #8ef0c5;
+      --secondary: #ff6fcf;
+      --highlight: #f5a623;
+      --text-color: #e8e6ed;
+      --muted-text: #8f7fb4;
+      --border-color: #2c2345;
+      --nav-height: 60px;
+      --transition-duration: 0.3s;
+      --radius: 8px;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', 'Roboto', sans-serif;
+      background: var(--bg-color);
+      color: var(--text-color);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    main {
+      flex: 1;
+      padding-bottom: var(--nav-height);
+    }
+    section.page {
+      display: none;
+      padding: 1rem;
+      padding-bottom: 3rem;
+      animation: fadeIn var(--transition-duration) ease forwards;
+    }
+    section.page.active { display: block; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: var(--nav-height);
+      background: var(--card-bg);
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      z-index: 100;
+    }
+    nav button {
+      flex: 1;
+      background: none;
+      border: none;
+      color: var(--muted-text);
+      font-size: 0.8rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 0.3rem 0;
+      cursor: pointer;
+      transition: color var(--transition-duration);
+    }
+    nav button span.icon { font-size: 1.2rem; margin-bottom: 0.1rem; }
+    nav button.active { color: var(--primary); }
+    .card {
+      background: var(--card-bg);
+      border-radius: var(--radius);
+      padding: 1rem;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+      margin-bottom: 1rem;
+      border: 1px solid var(--border-color);
+    }
+    label {
+      display: block;
+      font-size: 0.9rem;
+      margin-bottom: 0.3rem;
+      color: var(--muted-text);
+    }
+    input[type="number"], select {
+      width: 100%;
+      padding: 0.6rem;
+      border-radius: var(--radius);
+      border: 1px solid var(--border-color);
+      background: #110b22;
+      color: var(--text-color);
+      font-size: 1rem;
+      margin-bottom: 1rem;
+    }
+    input[type="number"]:focus, select:focus { outline: none; border-color: var(--primary); }
+    /* Rank display */
+    #rank-display { text-align: center; }
+    #rank-art {
+      margin: 0 auto 0.5rem;
+      width: 120px;
+      height: 120px;
+    }
+    #rank-name {
+      font-size: 1.8rem;
+      font-weight: bold;
+      margin-bottom: 0.3rem;
+      text-shadow: 0 0 5px var(--primary);
+    }
+    #rank-phrase {
+      font-size: 1rem;
+      color: var(--secondary);
+      margin-bottom: 1rem;
+    }
+    #radar-container {
+      position: relative;
+      width: 100%;
+      max-width: 600px;
+      margin: 0 auto;
+      background: var(--card-bg);
+      border-radius: var(--radius);
+      padding: 1rem;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+      border: 1px solid var(--border-color);
+    }
+    #calc-result {
+      font-size: 1.5rem;
+      font-weight: bold;
+      text-align: center;
+      margin-top: 1rem;
+      color: var(--highlight);
+    }
+    /* Celebration overlay */
+    #celebration-overlay {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      z-index: 999;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.5s;
+    }
+    #celebration-overlay.active {
+      opacity: 1;
+      pointer-events: all;
+    }
+    #celebration-content {
+      animation: zoomGlow 1.5s ease-out;
+    }
+    @keyframes zoomGlow {
+      0% { transform: scale(0.6); filter: brightness(1) drop-shadow(0 0 5px rgba(255,255,255,0.3)); }
+      50% { transform: scale(1.1); filter: brightness(1.5) drop-shadow(0 0 15px rgba(255,255,255,0.8)); }
+      100% { transform: scale(1); filter: brightness(1) drop-shadow(0 0 5px rgba(255,255,255,0.3)); }
+    }
+    .confetti {
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      opacity: 0.9;
+      border-radius: 50%;
+      animation: confetti-fall 3s linear forwards;
+    }
+    @keyframes confetti-fall {
+      0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+      100% { transform: translateY(100vh) rotate(720deg); opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <!-- PR input page -->
+    <section id="prs-page" class="page active">
+      <h2>Mes PRs</h2>
+      <p>Saisissez vos meilleures performances (1RM) en kilogrammes :</p>
+      <div class="card">
+        <label for="pr-back-squat">Back Squat (Force)</label>
+        <input id="pr-back-squat" class="pr-input" type="number" min="0" step="0.5" placeholder="0" />
+
+        <label for="pr-front-squat">Front Squat (Force)</label>
+        <input id="pr-front-squat" class="pr-input" type="number" min="0" step="0.5" placeholder="0" />
+
+        <label for="pr-deadlift">Deadlift (Force)</label>
+        <input id="pr-deadlift" class="pr-input" type="number" min="0" step="0.5" placeholder="0" />
+
+        <label for="pr-snatch">Snatch (Haltérophilie)</label>
+        <input id="pr-snatch" class="pr-input" type="number" min="0" step="0.5" placeholder="0" />
+
+        <label for="pr-cleanjerk">Clean &amp; Jerk (Haltérophilie)</label>
+        <input id="pr-cleanjerk" class="pr-input" type="number" min="0" step="0.5" placeholder="0" />
+
+        <label for="pr-jerk">Jerk (Haltérophilie)</label>
+        <input id="pr-jerk" class="pr-input" type="number" min="0" step="0.5" placeholder="0" />
+
+        <label for="pr-strictpress">Strict Press (Pressing)</label>
+        <input id="pr-strictpress" class="pr-input" type="number" min="0" step="0.5" placeholder="0" />
+
+        <label for="pr-pushjerk">Push Jerk (Pressing/Explosivité)</label>
+        <input id="pr-pushjerk" class="pr-input" type="number" min="0" step="0.5" placeholder="0" />
+      </div>
+    </section>
+
+    <!-- Rank display page -->
+    <section id="rank-page" class="page">
+      <h2>Mon Rang</h2>
+      <div id="rank-display" class="card">
+        <div id="rank-art"></div>
+        <div id="rank-name"></div>
+        <div id="rank-phrase"></div>
+      </div>
+    </section>
+
+    <!-- Radar (octogone) page -->
+    <section id="octogone-page" class="page">
+      <h2>Octogone</h2>
+      <p>Visualisez vos forces sur un graphe radar à huit axes.</p>
+      <div id="radar-container">
+        <canvas id="radarChart"></canvas>
+      </div>
+    </section>
+
+    <!-- Calculator page -->
+    <section id="calc-page" class="page">
+      <h2>Calculateur de Pourcentage</h2>
+      <p>Calculez une charge à partir d'un pourcentage de votre PR.</p>
+      <div class="card">
+        <label for="calc-movement">Mouvement</label>
+        <select id="calc-movement"></select>
+
+        <label for="calc-percentage">Pourcentage (%)</label>
+        <input id="calc-percentage" type="number" min="0" max="100" step="1" placeholder="75" />
+
+        <label for="calc-unit">Unité</label>
+        <select id="calc-unit">
+          <option value="kg">Kilogrammes (kg)</option>
+          <option value="lbs">Livres (lbs)</option>
+        </select>
+
+        <div id="calc-result">--</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Celebration overlay -->
+  <div id="celebration-overlay">
+    <div id="celebration-content">
+      <div id="celebration-art"></div>
+      <h2 id="celebration-title"></h2>
+      <p id="celebration-phrase"></p>
+    </div>
+  </div>
+
+  <!-- Navigation -->
+  <nav>
+    <button id="nav-prs" data-target="prs-page" class="active"><span class="icon">🏋️</span><span>PRs</span></button>
+    <button id="nav-rank" data-target="rank-page"><span class="icon">🏅</span><span>Rang</span></button>
+    <button id="nav-octogone" data-target="octogone-page"><span class="icon">🕸️</span><span>Octogone</span></button>
+    <button id="nav-calc" data-target="calc-page"><span class="icon">🔢</span><span>Calculateur</span></button>
+  </nav>
+
+  <script>
+  document.addEventListener('DOMContentLoaded', function() {
+    // PR inputs mapping
+    const prInputs = {
+      'Back Squat': document.getElementById('pr-back-squat'),
+      'Front Squat': document.getElementById('pr-front-squat'),
+      'Deadlift': document.getElementById('pr-deadlift'),
+      'Snatch': document.getElementById('pr-snatch'),
+      'Clean & Jerk': document.getElementById('pr-cleanjerk'),
+      'Jerk': document.getElementById('pr-jerk'),
+      'Strict Press': document.getElementById('pr-strictpress'),
+      'Push Jerk': document.getElementById('pr-pushjerk')
+    };
+    // Normalization references (kg) for each movement
+    const normRefs = {
+      'Back Squat': 200,
+      'Front Squat': 170,
+      'Deadlift': 220,
+      'Snatch': 120,
+      'Clean & Jerk': 150,
+      'Jerk': 160,
+      'Strict Press': 100,
+      'Push Jerk': 130
+    };
+
+    /* Rank definitions. Each object defines the title, SVG art, motivational phrase and a main color for celebration. */
+    const rankData = [
+      {
+        title: 'E — Mortel',
+        color: '#888888',
+        svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="width:100px;height:100px;filter:drop-shadow(0 0 6px #888);">
+          <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <!-- Body and head -->
+            <circle cx="50" cy="25" r="8" fill="#444" />
+            <rect x="46" y="30" width="8" height="25" fill="#444" />
+            <!-- Arms -->
+            <line x1="46" y1="45" x2="35" y2="55" stroke="#444" stroke-width="4" />
+            <line x1="54" y1="45" x2="65" y2="55" stroke="#444" stroke-width="4" />
+            <!-- Legs -->
+            <line x1="48" y1="55" x2="42" y2="75" stroke="#444" stroke-width="4" />
+            <line x1="52" y1="55" x2="58" y2="75" stroke="#444" stroke-width="4" />
+            <!-- Chains -->
+            <circle cx="35" cy="55" r="2" fill="#888" />
+            <circle cx="65" cy="55" r="2" fill="#888" />
+            <circle cx="42" cy="75" r="2" fill="#888" />
+            <circle cx="58" cy="75" r="2" fill="#888" />
+            <!-- Eyes -->
+            <circle cx="47" cy="23" r="1.5" fill="#aaa" />
+            <circle cx="53" cy="23" r="1.5" fill="#aaa" />
+          </g>
+        </svg>`,
+        phrase: 'Tout le monde commence quelque part. Commence.'
+      },
+      {
+        title: 'D — Spectre',
+        color: '#4da3f7',
+        svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="width:100px;height:100px;filter:drop-shadow(0 0 8px #4da3f7);">
+          <!-- Ghost body -->
+          <path d="M30 30 Q50 10 70 30 V70 Q60 65 55 70 Q50 65 45 70 Q40 65 30 70 Z" fill="#2a4c7e" stroke="#4da3f7" stroke-width="2" />
+          <!-- Eyes -->
+          <circle cx="45" cy="40" r="2.5" fill="#8fc3ff" />
+          <circle cx="55" cy="40" r="2.5" fill="#8fc3ff" />
+        </svg>`,
+        phrase: 'Tu n\'es plus rien — tu peux devenir tout.'
+      },
+      {
+        title: 'C — Démon',
+        color: '#a64fce',
+        svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="width:100px;height:100px;filter:drop-shadow(0 0 8px #a64fce);">
+          <!-- Head and body -->
+          <path d="M50 20 C40 10 35 35 50 30 C65 35 60 10 50 20 Z" fill="#571c66" />
+          <rect x="42" y="30" width="16" height="25" fill="#571c66" />
+          <!-- Horns -->
+          <path d="M45 18 Q40 5 50 10" stroke="#7e22aa" stroke-width="3" fill="none" />
+          <path d="M55 18 Q60 5 50 10" stroke="#7e22aa" stroke-width="3" fill="none" />
+          <!-- Flames -->
+          <path d="M40 25 Q50 5 60 25 Q50 10 40 25" fill="none" stroke="#a64fce" stroke-width="2" />
+          <!-- Eyes -->
+          <circle cx="47" cy="38" r="2" fill="#c169f7" />
+          <circle cx="53" cy="38" r="2" fill="#c169f7" />
+        </svg>`,
+        phrase: 'Le feu intérieur commence à brûler.'
+      },
+      {
+        title: 'C+ — Chimère',
+        color: '#d4951f',
+        svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="width:100px;height:100px;filter:drop-shadow(0 0 8px #d4951f);">
+          <!-- Lion head -->
+          <circle cx="50" cy="35" r="10" fill="#aa6f00" />
+          <path d="M35 35 Q50 15 65 35 Q50 25 35 35" fill="none" stroke="#d4951f" stroke-width="3" />
+          <!-- Goat head -->
+          <circle cx="35" cy="50" r="7" fill="#8b5a2b" />
+          <path d="M30 45 Q25 35 33 38" stroke="#a38c6a" stroke-width="2" fill="none" />
+          <path d="M40 45 Q45 35 37 38" stroke="#a38c6a" stroke-width="2" fill="none" />
+          <!-- Serpent head -->
+          <circle cx="65" cy="50" r="7" fill="#1f8b4c" />
+          <path d="M60 55 Q70 60 75 55" stroke="#32a871" stroke-width="2" fill="none" />
+          <!-- Body -->
+          <rect x="44" y="40" width="12" height="30" fill="#774b1a" />
+          <!-- Eyes -->
+          <circle cx="50" cy="32" r="1.5" fill="#fff" />
+          <circle cx="32" cy="48" r="1" fill="#fff" />
+          <circle cx="68" cy="48" r="1" fill="#fff" />
+        </svg>`,
+        phrase: 'Imprévisible. Instable. Dangereux.'
+      },
+      {
+        title: 'B — Golem',
+        color: '#d4bb67',
+        svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="width:100px;height:100px;filter:drop-shadow(0 0 8px #d4bb67);">
+          <!-- Body -->
+          <rect x="35" y="30" width="30" height="40" fill="#555" stroke="#777" stroke-width="2" />
+          <!-- Head -->
+          <rect x="43" y="20" width="14" height="12" fill="#555" />
+          <!-- Cracks -->
+          <line x1="38" y1="35" x2="45" y2="40" stroke="#888" stroke-width="1" />
+          <line x1="55" y1="45" x2="62" y2="50" stroke="#888" stroke-width="1" />
+          <!-- Runes -->
+          <rect x="49" y="50" width="4" height="6" fill="#d4bb67" />
+          <rect x="46" y="60" width="3" height="5" fill="#d4bb67" />
+          <rect x="55" y="55" width="3" height="5" fill="#d4bb67" />
+          <!-- Eyes -->
+          <circle cx="49" cy="25" r="2" fill="#d4bb67" />
+          <circle cx="55" cy="25" r="2" fill="#d4bb67" />
+        </svg>`,
+        phrase: 'Rien ne te fait plier. Rien.'
+      },
+      {
+        title: 'B+ — Wyverne',
+        color: '#f5a623',
+        svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="width:100px;height:100px;filter:drop-shadow(0 0 8px #f5a623);">
+          <!-- Head -->
+          <path d="M50 20 L55 40 L45 40 Z" fill="#c79a2b" />
+          <!-- Body line -->
+          <path d="M50 40 Q48 50 52 60 Q50 70 48 80" stroke="#c79a2b" stroke-width="4" fill="none" />
+          <!-- Wings -->
+          <path d="M50 40 L25 55 L50 50 Z" fill="#d4a637" />
+          <path d="M50 40 L75 55 L50 50 Z" fill="#d4a637" />
+          <!-- Tail -->
+          <path d="M48 80 Q40 85 45 90" stroke="#c79a2b" stroke-width="4" fill="none" />
+        </svg>`,
+        phrase: 'Tu es rapide, mortel, et tu ne t\'arrêtes jamais.'
+      },
+      {
+        title: 'A — Archidémon',
+        color: '#ff4444',
+        svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="width:100px;height:100px;filter:drop-shadow(0 0 10px #ff4444);">
+          <!-- Body -->
+          <circle cx="50" cy="25" r="8" fill="#331015" />
+          <rect x="44" y="30" width="12" height="25" fill="#331015" />
+          <!-- Horns -->
+          <path d="M46 20 Q40 10 45 10" stroke="#8b2f3c" stroke-width="2" fill="none" />
+          <path d="M54 20 Q60 10 55 10" stroke="#8b2f3c" stroke-width="2" fill="none" />
+          <!-- Halo -->
+          <circle cx="50" cy="10" r="12" stroke="#ff4444" stroke-width="2" fill="none" />
+          <!-- Spikes on halo -->
+          <path d="M50 10 L46 5" stroke="#ff4444" stroke-width="1" />
+          <path d="M50 10 L54 5" stroke="#ff4444" stroke-width="1" />
+          <path d="M50 10 L50 0" stroke="#ff4444" stroke-width="1" />
+        </svg>`,
+        phrase: 'Les faibles prient pour ne pas croiser ta route.'
+      },
+      {
+        title: 'A+ — Léviathan',
+        color: '#3498db',
+        svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="width:100px;height:100px;filter:drop-shadow(0 0 8px #3498db);">
+          <!-- Serpent body -->
+          <path d="M30 70 Q50 30 70 50 Q60 40 80 30" stroke="#22577a" stroke-width="6" fill="none" />
+          <!-- Head -->
+          <circle cx="80" cy="30" r="5" fill="#22577a" />
+          <circle cx="82" cy="28" r="1.5" fill="#8cd3ff" />
+          <!-- Waves -->
+          <path d="M20 80 Q30 75 40 80 Q50 85 60 80 Q70 75 80 80" stroke="#1b3f5e" stroke-width="2" fill="none" />
+        </svg>`,
+        phrase: 'Ce qui dort au fond de toi fait trembler les autres.'
+      },
+      {
+        title: 'S — Titan',
+        color: '#f7e11f',
+        svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="width:100px;height:100px;filter:drop-shadow(0 0 10px #f7e11f);">
+          <!-- Head and body -->
+          <circle cx="50" cy="25" r="10" fill="#444" />
+          <rect x="45" y="35" width="10" height="30" fill="#444" />
+          <!-- Arms -->
+          <line x1="50" y1="40" x2="30" y2="20" stroke="#444" stroke-width="4" />
+          <line x1="50" y1="40" x2="60" y2="50" stroke="#444" stroke-width="4" />
+          <!-- Legs -->
+          <line x1="50" y1="65" x2="45" y2="80" stroke="#444" stroke-width="4" />
+          <line x1="50" y1="65" x2="55" y2="80" stroke="#444" stroke-width="4" />
+          <!-- Lightning bolt -->
+          <polyline points="30,20 35,30 28,30 40,45 32,45 50,60" stroke="#f7e11f" stroke-width="2" fill="none" />
+        </svg>`,
+        phrase: 'Tu n\'es plus un athlète. Tu es une légende vivante.'
+      },
+      {
+        title: 'SS — Transcendant',
+        color: '#a3d5ff',
+        svg: `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="width:100px;height:100px;filter:drop-shadow(0 0 12px #a3d5ff);">
+          <!-- Figure dissolving -->
+          <path d="M50 20 Q45 10 55 10 Q60 20 50 20 Z" fill="#eef9ff" />
+          <path d="M46 20 Q40 40 54 40 Q60 40 54 20 Z" fill="#eef9ff" />
+          <!-- Rays -->
+          <line x1="50" y1="10" x2="50" y2="0" stroke="#a3d5ff" stroke-width="2" />
+          <line x1="45" y1="12" x2="40" y2="2" stroke="#a3d5ff" stroke-width="2" />
+          <line x1="55" y1="12" x2="60" y2="2" stroke="#a3d5ff" stroke-width="2" />
+          <!-- Dissolving particles -->
+          <circle cx="30" cy="40" r="2" fill="#a3d5ff" />
+          <circle cx="70" cy="45" r="2" fill="#a3d5ff" />
+          <circle cx="40" cy="55" r="1.5" fill="#a3d5ff" />
+          <circle cx="60" cy="60" r="1.5" fill="#a3d5ff" />
+        </svg>`,
+        phrase: 'Les dieux eux-mêmes te regardent avec respect.'
+      }
+    ];
+
+    let prData = {};
+    let currentRankIndex = 0;
+    let radarChart;
+
+    function loadData() {
+      const saved = localStorage.getItem('pr_data');
+      if (saved) {
+        try { prData = JSON.parse(saved); } catch (e) { prData = {}; }
+      }
+      Object.keys(prInputs).forEach(key => {
+        prInputs[key].value = prData[key] || '';
+      });
+    }
+    function saveData() { localStorage.setItem('pr_data', JSON.stringify(prData)); }
+    function computeNormalized() {
+      const scores = [];
+      Object.keys(prInputs).forEach(key => {
+        const val = parseFloat(prData[key]) || 0;
+        const ref = normRefs[key];
+        let score = 0;
+        if (ref > 0) score = (val / ref) * 100;
+        if (score > 100) score = 100;
+        scores.push(score);
+      });
+      return scores;
+    }
+    function updateRank() {
+      const scores = computeNormalized();
+      const avg = scores.reduce((a,b) => a + b, 0) / scores.length;
+      let newRank = 0;
+      if (avg >= 90) newRank = 9;
+      else if (avg >= 80) newRank = 8;
+      else if (avg >= 70) newRank = 7;
+      else if (avg >= 60) newRank = 6;
+      else if (avg >= 50) newRank = 5;
+      else if (avg >= 40) newRank = 4;
+      else if (avg >= 30) newRank = 3;
+      else if (avg >= 20) newRank = 2;
+      else if (avg >= 10) newRank = 1;
+      else newRank = 0;
+      const info = rankData[newRank];
+      // update display
+      document.getElementById('rank-art').innerHTML = info.svg;
+      document.getElementById('rank-name').textContent = info.title;
+      document.getElementById('rank-phrase').textContent = info.phrase;
+      if (newRank > currentRankIndex) {
+        celebrate(info);
+      }
+      currentRankIndex = newRank;
+    }
+    function initChart() {
+      const ctx = document.getElementById('radarChart').getContext('2d');
+      const data = {
+        labels: Object.keys(prInputs),
+        datasets: [{
+          label: 'Score',
+          data: computeNormalized(),
+          fill: true,
+          backgroundColor: 'rgba(143, 240, 197, 0.5)',
+          borderColor: 'rgba(255, 111, 207, 0.8)',
+          pointBackgroundColor: 'rgba(255, 111, 207, 1)',
+          pointBorderColor: '#fff',
+          pointHoverBackgroundColor: '#fff',
+          pointHoverBorderColor: 'rgba(255, 111, 207, 1)'
+        }]
+      };
+      const options = {
+        responsive: true,
+        scales: {
+          r: {
+            beginAtZero: true,
+            min: 0,
+            max: 100,
+            grid: { color: '#2c2345' },
+            pointLabels: { color: '#e8e6ed', font: { size: 12 } },
+            angleLines: { color: '#2c2345' },
+            ticks: { backdropColor: 'transparent', color: '#8f7fb4', stepSize: 20, showLabelBackdrop: false }
+          }
+        },
+        plugins: { legend: { display: false } }
+      };
+      radarChart = new Chart(ctx, { type: 'radar', data, options });
+    }
+    function updateChart() {
+      if (!radarChart) return;
+      radarChart.data.datasets[0].data = computeNormalized();
+      radarChart.update();
+    }
+    function celebrate(info) {
+      const overlay = document.getElementById('celebration-overlay');
+      const titleEl = document.getElementById('celebration-title');
+      const phraseEl = document.getElementById('celebration-phrase');
+      const artEl = document.getElementById('celebration-art');
+      // Insert svg and text
+      artEl.innerHTML = info.svg;
+      titleEl.textContent = 'Nouveau rang: ' + info.title;
+      phraseEl.textContent = info.phrase;
+      // Set overlay background gradient based on rank color
+      overlay.style.background = `radial-gradient(circle at center, ${info.color}55 0%, ${info.color}00 60%, rgba(13,11,23,0.95) 100%)`;
+      overlay.classList.add('active');
+      // Confetti
+      const confCount = 40;
+      for (let i=0; i<confCount; i++) {
+        const conf = document.createElement('span');
+        conf.classList.add('confetti');
+        // choose bright or secondary color
+        conf.style.background = (i % 2 === 0) ? info.color : varRandomSecondary();
+        conf.style.left = Math.random() * 100 + '%';
+        conf.style.animationDuration = (1.5 + Math.random() * 1.5) + 's';
+        overlay.appendChild(conf);
+      }
+      setTimeout(() => {
+        overlay.classList.remove('active');
+        // remove confetti
+        const confs = overlay.querySelectorAll('.confetti');
+        confs.forEach(c => c.remove());
+      }, 3000);
+    }
+    // helper to return a random secondary neon colour
+    function varRandomSecondary() {
+      const colors = ['#8ef0c5', '#ff6fcf', '#f5a623', '#3498db', '#a3d5ff'];
+      return colors[Math.floor(Math.random() * colors.length)];
+    }
+    function updateCalculator() {
+      const movementSelect = document.getElementById('calc-movement');
+      const percInput = document.getElementById('calc-percentage');
+      const unitSelect = document.getElementById('calc-unit');
+      const resultDiv = document.getElementById('calc-result');
+      const move = movementSelect.value;
+      const perc = parseFloat(percInput.value);
+      const unit = unitSelect.value;
+      if (!move || isNaN(perc) || perc < 0) {
+        resultDiv.textContent = '--';
+        return;
+      }
+      const prVal = parseFloat(prData[move]) || 0;
+      const valueKg = prVal * (perc / 100);
+      let result = valueKg;
+      let unitLabel = 'kg';
+      if (unit === 'lbs') { result = valueKg * 2.20462; unitLabel = 'lbs'; }
+      resultDiv.textContent = result.toFixed(2) + ' ' + unitLabel;
+    }
+    function initCalculatorOptions() {
+      const movementSelect = document.getElementById('calc-movement');
+      movementSelect.innerHTML = '';
+      Object.keys(prInputs).forEach(key => {
+        const opt = document.createElement('option');
+        opt.value = key;
+        opt.textContent = key;
+        movementSelect.appendChild(opt);
+      });
+    }
+    function initNavigation() {
+      const navButtons = document.querySelectorAll('nav button');
+      navButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.getAttribute('data-target');
+          document.querySelectorAll('section.page').forEach(sec => {
+            if (sec.id === target) sec.classList.add('active');
+            else sec.classList.remove('active');
+          });
+          navButtons.forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+        });
+      });
+    }
+    function initPrInputEvents() {
+      Object.keys(prInputs).forEach(key => {
+        prInputs[key].addEventListener('input', () => {
+          const val = parseFloat(prInputs[key].value);
+          if (!isNaN(val) && val >= 0) prData[key] = val; else delete prData[key];
+          saveData();
+          updateRank();
+          updateChart();
+          updateCalculator();
+        });
+      });
+    }
+    function initCalculatorEvents() {
+      document.getElementById('calc-movement').addEventListener('change', updateCalculator);
+      document.getElementById('calc-percentage').addEventListener('input', updateCalculator);
+      document.getElementById('calc-unit').addEventListener('change', updateCalculator);
+    }
+    function init() {
+      loadData();
+      initCalculatorOptions();
+      initPrInputEvents();
+      initCalculatorEvents();
+      initNavigation();
+      initChart();
+      updateRank();
+      updateChart();
+      updateCalculator();
+    }
+    init();
+  });
+  </script>
+  <!-- Register service worker -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./service-worker.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
